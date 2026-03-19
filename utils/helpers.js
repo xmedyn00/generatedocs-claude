@@ -2,7 +2,7 @@ function setIfEmpty(body, key, value) {
   if (body[key] === undefined || body[key] === null || body[key] === '') {
     body[key] = value;
   }
-}
+} 
 
 function toStr(v) {
   return v != null ? String(v) : '';
