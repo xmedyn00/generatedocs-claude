@@ -25,17 +25,12 @@ module.exports = function handleC42(body) {
     'c42_dalsiZjisteneVazneNedostatky'
   ];
 
-  // Apply defaults BEFORE aggregation so they participate in status resolution
-  setIfEmpty(body, 'c42_pouzitiKoncepcniReseni',                      'bez připomínek');
-  setIfEmpty(body, 'c42_dimenzovani',                                 'bez připomínek');
-  setIfEmpty(body, 'c42_zapojeni',                                    'bez připomínek');
-  setIfEmpty(body, 'c42_regulace',                                    'bez připomínek');
-  setIfEmpty(body, 'c42_provozniNastaveni',                           'bez připomínek');
-  setIfEmpty(body, 'c42_tepelnaIzolace',                              'bez připomínek');
-  setIfEmpty(body, 'c42_stavArmatur',                                 'bez připomínek');
-  setIfEmpty(body, 'c42_zjisteneRozporySPozadavkyPravnichPredpisu',   'bez připomínek');
-  setIfEmpty(body, 'c42_zjisteneRozporySPokynyVyrobce',               'bez připomínek');
-  setIfEmpty(body, 'c42_dalsiZjisteneVazneNedostatky',                'bez připomínek');
+  // NOTE: do NOT default fields before aggregation.
+  // aggregatePripominky filters out empty values, so defaulting them to a
+  // non-empty string (even 'bez připomínek') makes every field appear in
+  // combined, causing status to resolve as 'pripominky' when the user left
+  // everything blank. The correct default is applied after aggregation via
+  // `combined || 'bez připomínek'` below.
 
   const combined = aggregatePripominky(body, fields);
   body.c42_vsechnyPripominky = combined || 'bez připomínek';

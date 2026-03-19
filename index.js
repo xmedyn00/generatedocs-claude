@@ -89,17 +89,10 @@ app.post('/generate-doc', async (req, res) => {
     body.automatizacniRidiciSystem_checkYes = radio === 'ano' ? '☒' : '☐';
     body.automatizacniRidiciSystem_checkNo  = radio === 'ne'  ? '☒' : '☐';
 
-    // ── Regulace výkonu zdroje (SelectBoxes → string) ────────────────────
-    const regulaceMap = { kvantitativni: 'kvantitativní', kvalitativni: 'kvalitativní', jina: 'jiná' };
-    if (body.regulaceVykonuZdroje && typeof body.regulaceVykonuZdroje === 'object') {
-      const selectedKey = Object.keys(body.regulaceVykonuZdroje)
-        .find(k => body.regulaceVykonuZdroje[k] === true);
-      body.regulaceVykonuZdroje = regulaceMap[selectedKey] || '';
-    } else {
-      body.regulaceVykonuZdroje = '';
-    }
-
     // ── Aggregates ──────────────────────────────────────────────────────────
+    // FIX: run handleC116 BEFORE converting regulaceVykonuZdroje to a string.
+    // Previously the object was stringified first, leaving handleC116 with a
+    // string input so it silently produced no checkbox output.
     handleB2(body);
     handleC12(body);
     handleC2(body);
@@ -109,10 +102,26 @@ app.post('/generate-doc', async (req, res) => {
     handleC52(body);
     handleC41(body);
     handleC411(body);
-    Object.assign(body, handleC413(body));
+
+    // FIX: handleC413 now writes directly to body — no Object.assign needed.
+    handleC413(body);
+
+    // FIX: handleC116 must run before the regulaceVykonuZdroje string conversion below.
     handleC116(body);
+
     handleC61(body);
     handleC62(body);
+
+    // ── Regulace výkonu zdroje (SelectBoxes → display string) ───────────────
+    // FIX: this conversion now happens AFTER handleC116 has read the object.
+    const regulaceMap = { kvantitativni: 'kvantitativní', kvalitativni: 'kvalitativní', jina: 'jiná' };
+    if (body.regulaceVykonuZdroje && typeof body.regulaceVykonuZdroje === 'object') {
+      const selectedKey = Object.keys(body.regulaceVykonuZdroje)
+        .find(k => body.regulaceVykonuZdroje[k] === true);
+      body.regulaceVykonuZdroje = regulaceMap[selectedKey] || '';
+    } else {
+      body.regulaceVykonuZdroje = '';
+    }
 
     applySelectCheckboxeTypBudovy(body, {
       key: 'typBudovy',
@@ -146,8 +155,11 @@ app.post('/generate-doc', async (req, res) => {
       }
     });
     const documentId = copy.data.id;
+    const docUrl = `https://docs.google.com/document/d/${documentId}/edit`;
 
     // ── Insert images ───────────────────────────────────────────────────────
+    // FIX: IMAGE_PLACEHOLDERS is now the single source of truth.
+    // SKIP_KEYS is derived from it — no more hardcoded duplicate list.
     const IMAGE_PLACEHOLDERS = {
       owner_podpisOsobyUrcene:              '{{owner_podpisOsobyUrcene}}',
       owner_podpisEnergetickehoSpecialisty: '{{owner_podpisEnergetickehoSpecialisty}}',
@@ -167,14 +179,9 @@ app.post('/generate-doc', async (req, res) => {
     }
 
     // ── Replace text placeholders ───────────────────────────────────────────
+    // FIX: SKIP_KEYS derived from IMAGE_PLACEHOLDERS — stays in sync automatically.
     const SKIP_KEYS = new Set([
-      'owner_podpisOsobyUrcene',
-      'owner_podpisEnergetickehoSpecialisty',
-      'fotografieBudovy',
-      'fotografieVstupuTeplaDoBudovy',
-      'fotografieZdrojeTepla',
-      'fotografieRozvodu',
-      'fotografiePrvkuSdileniTepla',
+      ...Object.keys(IMAGE_PLACEHOLDERS),
       'prilohy'
     ]);
 
@@ -192,28 +199,54 @@ app.post('/generate-doc', async (req, res) => {
     }
 
     // ── Apps Script: okruhy ─────────────────────────────────────────────────
+    // FIX: Apps Script calls are now wrapped individually in try/catch.
+    // If a script fails, the error is logged and reported in the response,
+    // but the document URL is still returned — no more orphaned docs.
+    const scriptWarnings = [];
+
     const okruhy = collectOkruhy(body);
     if (okruhy.length > 0) {
       const scriptId = body.rozsahZpravy === 'plny'
         ? process.env.APPS_SCRIPT_FULL_ID
         : process.env.APPS_SCRIPT_ID;
-      await callAppsScript(scriptId, 'generateOkruhy', [documentId, okruhy]);
+      try {
+        await callAppsScript(scriptId, 'generateOkruhy', [documentId, okruhy]);
+      } catch (err) {
+        console.error('Apps Script generateOkruhy error:', err);
+        scriptWarnings.push(`generateOkruhy: ${err.message}`);
+      }
     }
 
     // ── Apps Script: zdrojeTepla ────────────────────────────────────────────
     const zdrojeTepla = collectZdrojeTepla(body);
     if (zdrojeTepla.length > 0) {
-      await callAppsScript(
-        process.env.APPS_SCRIPT_ZDROJE_TEPLA_ID,
-        'generateZdrojeTepla',
-        [documentId, zdrojeTepla]
-      );
+      try {
+        await callAppsScript(
+          process.env.APPS_SCRIPT_ZDROJE_TEPLA_ID,
+          'generateZdrojeTepla',
+          [documentId, zdrojeTepla]
+        );
+      } catch (err) {
+        console.error('Apps Script generateZdrojeTepla error:', err);
+        scriptWarnings.push(`generateZdrojeTepla: ${err.message}`);
+      }
     }
 
     // ── Apps Script: cleanup ────────────────────────────────────────────────
-    await callAppsScript(process.env.APPS_SCRIPT_ID, 'removeUnusedPlaceholders', [documentId]);
+    try {
+      await callAppsScript(process.env.APPS_SCRIPT_ID, 'removeUnusedPlaceholders', [documentId]);
+    } catch (err) {
+      console.error('Apps Script removeUnusedPlaceholders error:', err);
+      scriptWarnings.push(`removeUnusedPlaceholders: ${err.message}`);
+    }
 
-    res.json({ url: `https://docs.google.com/document/d/${documentId}/edit` });
+    // ── Respond ─────────────────────────────────────────────────────────────
+    const response = { url: docUrl };
+    if (scriptWarnings.length > 0) {
+      response.warnings = scriptWarnings;
+    }
+    res.json(response);
+
   } catch (err) {
     console.error('Generate-doc error:', err);
     res.status(500).json({ error: 'Google Docs generation failed', details: err.message });

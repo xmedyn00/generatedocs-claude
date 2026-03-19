@@ -25,21 +25,25 @@ function collectOkruhy(body) {
   const okruhy = [];
 
   for (let i = 0; i < 100; i++) {
+    // FIX: use strict undefined check instead of falsy check.
+    // Previously `if (!cislo) break` would stop on '0', 0, or '' which are
+    // valid-but-empty slot markers written by the cleanup loop in applyOkruhy.
     const cislo = body[`okruh.${i}.cislo`];
-    if (!cislo) break;
+    if (cislo === undefined) break;
+    if (!cislo) continue; // skip empty cleanup slots, keep iterating
 
     const selectedRegulace = body[`okruh.${i}.zpusobRegulace`] || '';
 
     const okruh = {
       cislo,
-      vypoctovyTepelnyVykon:                    body[`okruh.${i}.vypoctovyTepelnyVykon`] || '',
-      vypoctovyTeplotniSpad:                    body[`okruh.${i}.vypoctovyTeplotniSpad`] || '',
-      provozovanyTeplotniSpad:                  body[`okruh.${i}.provozovanyTeplotniSpad`] || '',
-      oznaceniCerpadla:                         body[`okruh.${i}.oznaceniCerpadla`] || '',
-      jmenovityPrikon:                          body[`okruh.${i}.jmenovityPrikon`] || '',
-      poznamkyKRozvodumTepelneEnergie:          body[`okruh.${i}.poznamkyKRozvodumTepelneEnergie`] || '',
-      typHydraulickehoVyvazeniOtopneSoustavy:   body[`okruh.${i}.typHydraulickehoVyvazeniOtopneSoustavy`] || '',
-      teplotniLatka:                            body[`okruh.${i}.teplotniLatka`] || 'teplotniLatka'
+      vypoctovyTepelnyVykon:                  body[`okruh.${i}.vypoctovyTepelnyVykon`]                  || '',
+      vypoctovyTeplotniSpad:                  body[`okruh.${i}.vypoctovyTeplotniSpad`]                  || '',
+      provozovanyTeplotniSpad:                body[`okruh.${i}.provozovanyTeplotniSpad`]                || '',
+      oznaceniCerpadla:                       body[`okruh.${i}.oznaceniCerpadla`]                       || '',
+      jmenovityPrikon:                        body[`okruh.${i}.jmenovityPrikon`]                        || '',
+      poznamkyKRozvodumTepelneEnergie:        body[`okruh.${i}.poznamkyKRozvodumTepelneEnergie`]        || '',
+      typHydraulickehoVyvazeniOtopneSoustavy: body[`okruh.${i}.typHydraulickehoVyvazeniOtopneSoustavy`] || '',
+      teplotniLatka:                          body[`okruh.${i}.teplotniLatka`]                          || 'teplotniLatka'
     };
 
     REGULACE_KEYS.forEach(key => {
@@ -94,8 +98,10 @@ function collectZdrojeTepla(body) {
   const zdroje = [];
 
   for (let i = 0; i < 100; i++) {
+    // FIX: same strict undefined check as collectOkruhy
     const cislo = body[`zdrojeTepla.${i}.cislo`];
-    if (!cislo) break;
+    if (cislo === undefined) break;
+    if (!cislo) continue;
 
     const zdroj = {};
 
